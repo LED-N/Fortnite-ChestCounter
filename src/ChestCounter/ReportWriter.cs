@@ -1237,6 +1237,8 @@ public static class ReportWriter
 
     public static string Overlay(OverlayView v) => OverlayStyle == "classic" ? OverlayClassic(v) : OverlayHud(v);
 
+    internal const string HudChestSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><rect x="2" y="10" width="26" height="14" rx="2" fill="#ffd23f" stroke="#0b0f18" stroke-width="2.5"/><path d="M2 12 Q15 -2 28 12" fill="#e0a526" stroke="#0b0f18" stroke-width="2.5"/><rect x="12.5" y="12" width="5" height="6" rx="1" fill="#0b0f18"/></svg>""";
+
     /// <summary>
     /// The HUD overlay as a web page, for OBS ("Browser" source, local file): transparent, figures outlined like the
     /// game's, same rows as the overlay on screen. Refreshes itself every 5 seconds.
@@ -1264,7 +1266,7 @@ public static class ReportWriter
             .dot{width:13px;height:13px;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 2px #0b0f18;flex:none}
             .t{color:#d6beff}.t .star{color:#c49bff}
             </style></head><body>
-            <div class="total{{(v.CurrentLive && v.Current is { } c && c != "…" ? " live" : "")}}">{{(v.CurrentLive ? "<i class=\"dot\"></i>" : "")}}<svg viewBox="0 0 30 26" aria-hidden="true"><rect x="2" y="10" width="26" height="14" rx="2" fill="#ffd23f" stroke="#0b0f18" stroke-width="2.5"/><path d="M2 12 Q15 -2 28 12" fill="#e0a526" stroke="#0b0f18" stroke-width="2.5"/><rect x="12.5" y="12" width="5" height="6" rx="1" fill="#0b0f18"/></svg>{{H(v.Total)}}</div>
+            <div class="total{{(v.CurrentLive && v.Current is { } c && c != "…" ? " live" : "")}}">{{(v.CurrentLive ? "<i class=\"dot\"></i>" : "")}}{{HudChestSvg}}{{H(v.Total)}}</div>
             {{state}}
             {{Row(L.T("Session", "Session", "Sesión"), v.Session, "")}}
             {{squad}}

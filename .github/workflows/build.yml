@@ -1,11 +1,11 @@
-name: Build ChestCounter.exe
+name: Build ChestCounter
 on:
   push:
     branches: ['**']
     tags: ['v*']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
@@ -20,9 +20,50 @@ jobs:
         with:
           name: ChestCounter
           path: dist/ChestCounter.exe
-      - name: Attach to the release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick
+          tool="$RUNNER_TEMP/appimagetool"
+          curl --fail --location --retry 3 \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+            --output "$tool"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool" | sha256sum --check
+          chmod +x "$tool"
+      - name: Build AppImage
+        run: APPIMAGETOOL="$RUNNER_TEMP/appimagetool" ./build-appimage.sh
+      - name: Smoke test AppImage
+        run: APPIMAGE_EXTRACT_AND_RUN=1 ./dist/ChestCounter-x86_64.AppImage --help --lang en | grep -F 'Fortnite Chest Counter'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChestCounter-AppImage
+          path: dist/ChestCounter-x86_64.AppImage
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, appimage]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ChestCounter*
+          path: dist
+          merge-multiple: true
+      - name: Attach builds to the release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/ChestCounter.exe
+          files: |
+            dist/ChestCounter.exe
+            dist/ChestCounter-x86_64.AppImage
+          fail_on_unmatched_files: true
           body_path: RELEASE_NOTES.md
