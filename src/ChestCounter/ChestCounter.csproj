@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <!-- Windows app: the standby process has no window; the tool opens its own console (NativeConsole). -->
-    <OutputType>WinExe</OutputType>
+    <OutputType>Exe</OutputType>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0-windows'">WinExe</OutputType>
     <!-- Windows Forms + WebView2: the window of the graphical interface (GuiWindow). -->
-    <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows')) Or '$(ChestCounterWindows)' == 'true'">net10.0-windows</TargetFramework>
+    <UseWindowsForms Condition="'$(TargetFramework)' == 'net10.0-windows'">true</UseWindowsForms>
     <!-- Only ChestCounter.exe in the output: no documentation files of the packages next to it. -->
     <CopyDocumentationFilesFromPackages>false</CopyDocumentationFilesFromPackages>
     <PublishDocumentationFiles>false</PublishDocumentationFiles>
@@ -20,11 +21,18 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>true</TieredPGO>
     <!-- The chest of the report, as the icon of the exe, its console window and the tray. -->
-    <ApplicationIcon>Assets\ChestCounter.ico</ApplicationIcon>
+    <ApplicationIcon Condition="'$(TargetFramework)' == 'net10.0-windows'">Assets\ChestCounter.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\lib\FortniteReplayReader\FortniteReplayReader.csproj" />
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <PackageReference Condition="'$(TargetFramework)' == 'net10.0-windows'" Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
+    <Compile Remove="GuiWindow.cs;NativeOverlay.cs" />
+    <None Update="linux-overlay.py;linux-dashboard.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <Compile Remove="LinuxOverlay.cs;LinuxDashboard.cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Report headings font (SIL Open Font License, see Assets/PirataOne-OFL.txt), embedded in the page: no download. -->

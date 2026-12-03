@@ -53,6 +53,38 @@ Because Fortnite only writes the replay's decryption key when the match ends, ch
 > [!TIP]
 > Fortnite only keeps a limited number of unsaved replays and deletes the oldest ones, and a match played while the counter is closed is not counted. Turn on **Settings → Open with Fortnite** so you never have to think about it.
 
+### Linux
+
+Download `ChestCounter-x86_64.AppImage` from the Linux build artifact or a tagged release, then make it executable:
+
+```sh
+chmod +x ChestCounter-x86_64.AppImage
+./ChestCounter-x86_64.AppImage
+```
+
+If FUSE is unavailable, run `APPIMAGE_EXTRACT_AND_RUN=1 ./ChestCounter-x86_64.AppImage`. The AppImage includes the .NET runtime and uses the system Python and desktop libraries listed below.
+
+To build the AppImage locally, install the .NET 10 SDK and ImageMagick, then put `appimagetool` on your PATH or set `APPIMAGETOOL` to its executable path. Run `./build-appimage.sh` to create `dist/ChestCounter-x86_64.AppImage`. Set `CHESTCOUNTER_WAYLAND_DIR` to a compatible local `wayland` directory if you want to include its GTK Layer Shell libraries.
+
+For the desktop overlay, install GTK 3, PyGObject and its Cairo bindings for the system Python. On Debian or Ubuntu, the packages are `gir1.2-gtk-3.0`, `python3-gi`, `python3-cairo`, `python3-gi-cairo` and `librsvg2-common`. On Arch and CachyOS, install `gtk3`, `python-gobject`, `python-cairo` and `librsvg`. The dashboard window also needs WebKitGTK 4.1 (`gir1.2-webkit2-4.1` on Debian and Ubuntu, `webkit2gtk-4.1` on Arch and CachyOS).
+
+```sh
+dotnet publish src/ChestCounter -c Release -o dist/linux
+./dist/linux/ChestCounter
+```
+
+Enable **Record Replays** in Fortnite. Chest Counter first checks Epic's default Linux launcher location:
+
+```text
+~/.local/share/com.epicgames.eglv2/compat/compatdata/Fortnite/pfx/drive_c/users/steamuser/AppData/Local/FortniteGame/Saved/Demos
+```
+
+It also checks Epic's path under `XDG_DATA_HOME` and looks in Wine and Proton prefixes. If the folder is missing, record a match first. If your launcher saves replays elsewhere, paste the absolute path to its `FortniteGame/Saved/Demos` folder in **Settings → Replays folder**, or pass it as `--demos "/absolute/path/to/FortniteGame/Saved/Demos"`. Chest Counter saves your choice. A streamed session needs to provide the replay files locally.
+
+Chest Counter opens its own dashboard window. If WebKitGTK is unavailable, the dashboard opens in your default browser. For a fullscreen overlay on KDE Plasma Wayland or another compositor that supports layer shell, install `gtk-layer-shell` on Arch and CachyOS or `gir1.2-gtklayershell-0.1` on Debian and Ubuntu. Chest Counter uses the compositor’s overlay layer when available. With the X11 fallback, use Fortnite's borderless windowed mode. Use the Home tab to show, hide, lock or unlock the overlay. Drag it into place while unlocked, then lock it to pass clicks through to the game. The Overlay tab has size, opacity and style controls and the existing OBS browser-source file.
+
+Run with `--once` to scan finished replays and exit without a desktop. The same Battle Royale replay filters apply on both platforms. Install future Linux versions by downloading the new AppImage or rebuilding from source.
+
 ## The window
 
 Five tabs: **Home**, **Report**, **Overlay**, **Settings** and **Help**. At the top, your account and what the counter is doing (*Waiting for a match*, *Match in progress*, *Counting the chests…*).

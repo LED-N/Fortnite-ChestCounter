@@ -74,7 +74,7 @@ for (var i = 0; i < args.Length; i++)
 
                 Options:
                   --lang <fr|en|es>   language of the tool (French, English or Spanish)
-                  --demos <folder>    replays folder (default %LOCALAPPDATA%\FortniteGame\Saved\Demos)
+                  --demos <folder>    path to the Fortnite replay folder
                   --data <folder>     data folder (default %APPDATA%\ChestCounter)
                   --once              analyze the finished replays, then quit
                   --reset-config      ask the setup questions again
@@ -119,11 +119,13 @@ if (previewPath == null && !AcquireInstance(instance, afterUpdate ? TimeSpan.Fro
     var alreadyOpen = L.T("Le compteur de coffres est déjà ouvert : regarde dans la barre des tâches.",
         "The chest counter is already open: look in the taskbar.",
         "El contador de cofres ya está abierto: búscalo en la barra de tareas.");
+#if WINDOWS
     if (gui && OperatingSystem.IsWindows())
     {
         System.Windows.Forms.MessageBox.Show(alreadyOpen, "Chest Counter", System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Information);
     }
     else
+#endif
     {
         Console.WriteLine(alreadyOpen);
     }
@@ -150,14 +152,15 @@ config.ApplyTimeSettings();
 var appName = L.T("Compteur de coffres Fortnite", "Fortnite Chest Counter", "Contador de cofres de Fortnite");
 
 if (demosArg != null) config.DemosFolder = demosArg;
-var defaultDemos = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FortniteGame", "Saved", "Demos");
-if (string.IsNullOrWhiteSpace(config.DemosFolder))
+if (string.IsNullOrWhiteSpace(config.DemosFolder) ||
+    (demosArg == null && ReplayFolders.IsMissingLegacyDefault(config.DemosFolder)))
 {
-    config.DemosFolder = defaultDemos;
+    config.DemosFolder = ReplayFolders.DefaultDemos();
 }
 
 if (previewPath != null)
 {
+#if WINDOWS
     // Development: draws the overlay off-screen and saves it as PNG (idle + match in progress), then quits.
     var previewData = Profiles.View(store.LoadData(), config);
     // In memory only: the 3 latest matches count as "this session", to show a realistic session line.
@@ -186,6 +189,10 @@ if (previewPath != null)
         }
     }
     return 0;
+#else
+    Console.Error.WriteLine("--overlay-preview is available in the Windows build.");
+    return 1;
+#endif
 }
 
 LowerPriority();
@@ -262,6 +269,7 @@ if (reanalyzing)
     Console.ResetColor();
 }
 
+var guiActions = new ConcurrentQueue<Action>();
 if (config.ShowOverlay)
 {
     StartOverlay();
@@ -335,7 +343,7 @@ _ = Task.Run(async () =>
         await Task.Delay(TimeSpan.FromHours(2));
     }
 });
-if (config.UpdateMode != "off")
+if (OperatingSystem.IsWindows() && config.UpdateMode != "off")
 {
     _ = Task.Run(async () =>
     {
@@ -352,8 +360,10 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; quit = true; wake.Set(); 
 
 // Graphical interface: the local page, opened now (not when opened with Fortnite: the game keeps the screen).
 GuiServer? guiServer = null;
+#if !WINDOWS
+LinuxDashboard? linuxDashboard = null;
+#endif
 var guiWindowed = false; // the page is shown in the counter's own window (WebView2), not in a browser
-var guiActions = new ConcurrentQueue<Action>();
 object? lastGuiState = null;
 var welcome = firstRun;
 if (gui)
@@ -364,6 +374,7 @@ if (gui)
     {
         File.WriteAllText(urlFile, guiServer.Url); // development: the address is written instead of opening a window
     }
+#if WINDOWS
     else if (OperatingSystem.IsWindows() && GuiWindow.Available())
     {
         // The counter's own window: the close button asks before stopping it, minimizing goes to the taskbar or the tray.
@@ -383,12 +394,26 @@ if (gui)
                 "The counter keeps counting in the notification area, next to the clock, at the bottom right of the taskbar (chest icon, sometimes behind the small ^ arrow). Click it to open it again.",
                 "El contador sigue contando en el área de notificación, junto al reloj, abajo a la derecha de la barra de tareas (icono del cofre, a veces detrás de la pequeña flecha ^). Haz clic en él para volver a abrirlo."));
     }
+#endif
     else if (!auto)
     {
+#if !WINDOWS
+        var startTab = Environment.GetEnvironmentVariable("CHESTCOUNTER_GUI_TAB");
+        var startUrl = string.IsNullOrEmpty(startTab) ? guiServer.Url : guiServer.Url + "#" + startTab;
+        linuxDashboard = LinuxDashboard.Start(startUrl, $"{appName} {AppInfo.VersionText}",
+            GuiPage.Texts()["quitConfirm"], () => { quit = true; wake.Set(); });
+        if (linuxDashboard == null)
+        {
+            Console.Error.WriteLine("Opening the dashboard in your default browser.");
+            guiServer.Open();
+        }
+#else
         guiServer.Open(); // no WebView2 on this PC: the page in a browser window
+#endif
     }
 }
 
+#if WINDOWS
 // Launched a second time: the window comes to the front (and out of the tray), or the page opens again.
 if (OperatingSystem.IsWindows())
 {
@@ -415,6 +440,7 @@ if (OperatingSystem.IsWindows())
     }) { IsBackground = true, Name = "ShowRequests" }.Start();
 }
 
+#endif
 WatchReplays();
 
 // During a long scan, the window's actions (welcome card, settings…) are run between two replays.
@@ -527,14 +553,19 @@ while (!quit)
 }
 
 watcher?.Dispose();
+NativeOverlay.Stop();
+#if !WINDOWS
+linuxDashboard?.Dispose();
+#endif
+#if WINDOWS
 if (OperatingSystem.IsWindows())
 {
-    NativeOverlay.Stop();
     if (guiWindowed)
     {
         GuiWindow.Close();
     }
 }
+#endif
 
 
 if (restart && !uninstalled && AppInfo.ExePath is { } newExe)
@@ -550,7 +581,7 @@ return 0;
 
 void StartOverlay()
 {
-    if (!OperatingSystem.IsWindows() || NativeOverlay.IsRunning)
+    if (NativeOverlay.IsRunning)
     {
         return;
     }
@@ -563,14 +594,24 @@ void StartOverlay()
     NativeOverlay.Start(config.OverlayX, config.OverlayY, config.OverlayLocked,
         (x, y) =>
         {
-            config.OverlayX = x;
-            config.OverlayY = y;
-            try { store.SaveConfig(config); } catch { /* ignore */ }
+            guiActions.Enqueue(() =>
+            {
+                config.OverlayX = x;
+                config.OverlayY = y;
+                try { store.SaveConfig(config); } catch (IOException ex) { ErrorLog.Write("Overlay position", ex); }
+                catch (UnauthorizedAccessException ex) { ErrorLog.Write("Overlay position", ex); }
+            });
+            wake.Set();
         },
         locked =>
         {
-            config.OverlayLocked = locked;
-            try { store.SaveConfig(config); } catch { /* ignore */ }
+            guiActions.Enqueue(() =>
+            {
+                config.OverlayLocked = locked;
+                try { store.SaveConfig(config); } catch (IOException ex) { ErrorLog.Write("Overlay lock", ex); }
+                catch (UnauthorizedAccessException ex) { ErrorLog.Write("Overlay lock", ex); }
+            });
+            wake.Set();
         });
     UpdateOverlay(store, config, data, tracker.LiveMatch, tracker.IsLive);
 }
@@ -582,7 +623,7 @@ void ToggleOverlay()
     {
         StartOverlay();
     }
-    else if (OperatingSystem.IsWindows())
+    else
     {
         NativeOverlay.Stop();
     }
@@ -816,7 +857,7 @@ void CheckAutoClose()
 // Shows the new size / opacity on the overlay right away.
 void ApplyOverlayAppearance()
 {
-    if (OperatingSystem.IsWindows() && NativeOverlay.IsRunning)
+    if (NativeOverlay.IsRunning)
     {
         NativeOverlay.SetAppearance(config.OverlaySize, config.OverlayOpacity);
     }
@@ -927,14 +968,19 @@ object BuildGuiState()
         update = u == null ? null : new { version = u.Version.ToString(3), notes = u.WhatsNew, url = u.PageUrl },
         // First launch after an update: what this version brings (the notes are built into the exe).
         whatsNew = showWhatsNew && u == null ? ReleaseNotes.WhatsNew(ReleaseNotes.Embedded, L.Code) : null,
-        updatesOn = config.UpdateMode != "off",
+        updatesOn = OperatingSystem.IsWindows() && config.UpdateMode != "off",
+        canUpdate = OperatingSystem.IsWindows(),
         activity = log.Last(60).Select(line => line.Select(s => new { t = s.Text, c = ColorClass(s.Fg) })).ToList(),
         overlay = new
         {
             show = config.ShowOverlay,
-            running = OperatingSystem.IsWindows() && NativeOverlay.IsRunning,
-            visible = OperatingSystem.IsWindows() && NativeOverlay.IsVisible,
-            locked = OperatingSystem.IsWindows() && NativeOverlay.IsLocked,
+#if !WINDOWS
+            desktopHelp = L.T("Sous Linux, utilise le mode fenêtré sans bordure et les boutons de l’onglet Accueil.", "On Linux, use borderless windowed mode and the controls on the Home tab.", "En Linux, usa el modo de ventana sin bordes y los controles de Inicio."),
+            error = config.ShowOverlay ? NativeOverlay.Error : null,
+#endif
+            running = NativeOverlay.IsRunning,
+            visible = NativeOverlay.IsVisible,
+            locked = NativeOverlay.IsLocked,
             style = config.OverlayStyle,
             size = config.OverlaySize,
             opacity = config.OverlayOpacity,
@@ -959,6 +1005,11 @@ object BuildGuiState()
             windowsClock = L.WindowsClock24 ? "24" : "12",
             demos = config.DemosFolder,
             demosExists = Directory.Exists(config.DemosFolder),
+            locateDemos = OperatingSystem.IsLinux()
+                ? L.T("Enregistre une partie, puis indique le chemin du dossier FortniteGame/Saved/Demos si le lanceur le place ailleurs.",
+                    "Record a match, then enter the path to FortniteGame/Saved/Demos if your launcher saves it elsewhere.",
+                    "Graba una partida y escribe la ruta de FortniteGame/Saved/Demos si tu lanzador guarda la carpeta en otro lugar.")
+                : null,
         },
         paths = new { data = store.Folder, overlay = Path.GetFullPath(store.OverlayPath), errorLog = File.Exists(store.ErrorLogPath) ? store.ErrorLogPath : null },
         canUninstall = OperatingSystem.IsWindows() && AppInfo.ExePath != null,
@@ -1010,16 +1061,16 @@ object? RunGuiAction(string name, System.Text.Json.JsonElement value)
             showWhatsNew = false;
             config.LastVersion = AppInfo.VersionText;
             break;
-        case "toggleOverlayVisible": if (OperatingSystem.IsWindows()) NativeOverlay.Toggle(); settingsChanged = false; break;
-        case "toggleOverlayLock": if (OperatingSystem.IsWindows()) NativeOverlay.ToggleLock(); settingsChanged = false; break;
-        case "checkUpdate": CheckForUpdate(); settingsChanged = false; break;
-        case "installUpdate": if (Volatile.Read(ref update) is { } u) InstallUpdate(u); settingsChanged = false; break;
+        case "toggleOverlayVisible": NativeOverlay.Toggle(); settingsChanged = false; break;
+        case "toggleOverlayLock": NativeOverlay.ToggleLock(); settingsChanged = false; break;
+        case "checkUpdate": if (OperatingSystem.IsWindows()) CheckForUpdate(); settingsChanged = false; break;
+        case "installUpdate": if (OperatingSystem.IsWindows() && Volatile.Read(ref update) is { } u) InstallUpdate(u); settingsChanged = false; break;
         case "showOverlay": if (Bool() != config.ShowOverlay) ToggleOverlay(); break;
         case "overlayStyle":
             if (Array.IndexOf(NativeOverlay.Styles, Str()) >= 0)
             {
                 config.OverlayStyle = Str();
-                if (OperatingSystem.IsWindows()) NativeOverlay.SetStyle(config.OverlayStyle);
+                NativeOverlay.SetStyle(config.OverlayStyle);
             }
             break;
         case "overlaySize": config.OverlaySize = OverlayAppearance.ClampSize(Int()); ApplyOverlayAppearance(); break;
@@ -1038,7 +1089,9 @@ object? RunGuiAction(string name, System.Text.Json.JsonElement value)
         case "profile": if (Profiles.List(data).Any(p => p.Key == Str())) config.Profile = Str(); break;
         case "minimizeToTray":
             config.MinimizeToTray = Bool();
+#if WINDOWS
             if (OperatingSystem.IsWindows()) GuiWindow.MinimizeToTray = config.MinimizeToTray;
+#endif
             break;
         case "startWithFortnite": if (Bool() != config.StartWithFortnite) ToggleStartWithFortnite(); break;
         case "updateMode": config.UpdateMode = Str() is "auto" or "off" ? Str() : "prompt"; break;
@@ -1167,7 +1220,7 @@ static void UpdateOverlay(Store store, Config config, TrackerData d, MatchRecord
     ReportWriter.OverlayStyle = config.OverlayStyle;
     var view = OverlayModel.Build(Profiles.View(d, config), live, inProgress, config.ShowSquadTotal);
     ReportWriter.WriteOverlay(store, view);
-    if (OperatingSystem.IsWindows() && NativeOverlay.IsRunning)
+    if (NativeOverlay.IsRunning)
     {
         NativeOverlay.Update(view);
     }
